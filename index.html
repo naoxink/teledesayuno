@@ -80,7 +80,7 @@
         }
         label { font-size: 0.8rem; margin-bottom: 4px; color: #888; }
 
-        input, button {
+        input, textarea, button {
             background: var(--input-bg);
             border: 1px solid var(--border);
             color: var(--text);
@@ -88,7 +88,7 @@
             border-radius: 4px;
             font-size: 0.9rem;
         }
-        input:focus { border-color: var(--accent); outline: none; }
+        input:focus, textarea:focus { border-color: var(--accent); outline: none; }
         button {
             background: var(--accent);
             color: #000;
@@ -234,8 +234,18 @@
         .msg:hover .reply-button {
             opacity: 0.85;
         }
-        #input-area { display: flex; gap: 4px; position: relative; }
-        #input-area input[type="text"] { flex: 1; }
+        #input-area { display: flex; gap: 4px; position: relative; align-items: flex-end; }
+        
+        #msg-input {
+            flex: 1;
+            box-sizing: border-box;
+            resize: none;
+            overflow-y: auto;
+            max-height: 160px;
+            font-family: inherit;
+            font-size: 0.9rem;
+            line-height: 1.3;
+        }
         #attach-button {
             background: var(--input-bg);
             color: var(--text);
@@ -545,6 +555,35 @@
         }
         .emoji-item .emoji-char { font-size: 1.2rem; line-height: 1; }
         .emoji-item .emoji-name { font-size: 0.85rem; }
+        /* Respeta saltos de línea solo en el texto del mensaje */
+        .msg-text { white-space: pre-wrap; }
+        
+        /* Bloque preformateado */
+        .msg-pre {
+            display: block;
+            max-width: 100%;
+            box-sizing: border-box;
+            margin: 4px 0;
+            padding: 8px 10px;
+            background: #151515;
+            border: 1px solid var(--border);
+            border-radius: 4px;
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            line-height: 1.35;
+            white-space: pre;
+            word-break: normal;
+            overflow-x: auto;
+        }
+        .msg-pre code { font: inherit; }
+        
+        /* Código en línea */
+        .msg-code {
+            background: rgba(255, 255, 255, 0.08);
+            padding: 0 4px;
+            border-radius: 3px;
+            font-family: var(--font-mono);
+        }
     </style>
 </head>
 <body>
@@ -653,7 +692,7 @@
                 <button id="attach-button" type="button" title="Adjuntar imagen" onclick="document.getElementById('file-input').click()">📎</button>
                 <input type="file" id="file-input" accept="image/*" hidden
                        onchange="if (this.files[0]) enviarImagen(this.files[0]); this.value='';">
-                <input type="text" id="msg-input" placeholder="Mensaje seguro..." onkeypress="if(event.key==='Enter') enviar()">
+                <textarea id="msg-input" rows="1" placeholder="Mensaje seguro... (Shift+Enter: nueva línea)"></textarea>
                 <div id="mention-suggester" class="mention-suggester" hidden></div>
                 <div id="emoji-suggester" hidden></div>
                 <button onclick="enviar()">Enviar</button>
@@ -714,6 +753,13 @@
             input.addEventListener('keydown', handleEmojiKeydown);
             input.addEventListener('blur', () => setTimeout(esconderEmojiSuggester, 100));
 
+            input.addEventListener('input', autoajustarInput);
+            input.addEventListener('keydown', (e) => {
+                if (e.key !== 'Enter' || e.shiftKey || e.isComposing || e.defaultPrevented) return;
+                e.preventDefault();
+                enviar();
+            });
+            
             // Pegar imágenes desde el portapapeles
             input.addEventListener('paste', (e) => {
                 const items = e.clipboardData ? [...e.clipboardData.items] : [];
@@ -1224,7 +1270,7 @@
         
         function ejecutarComandoSiHay(texto) {
 
-            const cmd = texto.split(' ')[0].toLowerCase();
+            const cmd = texto.split(/\s/)[0].toLowerCase();
             switch(cmd) {
                 case '/clear':
                     limpiarMensajesUsuario();
@@ -1239,7 +1285,7 @@
                     }
                     if (nuevoAlias) {
                         const aliasAntiguo = miAlias;
-                        const aliasLimpio = nuevoAlias.trim().substring(0, 20);
+                        const aliasLimpio = nuevoAlias.trim().replace(/\s+/g, ' ').substring(0, 20);
                         if (aliasLimpio && aliasLimpio !== miAlias) {
                             miAlias = aliasLimpio;
                             return { tipo: 'alias-change', aliasAntiguo, aliasNuevo: miAlias };
@@ -1276,6 +1322,7 @@
                     agregarMensajeSistema('- /spoiler - Envía un mensaje borroso');
                     agregarMensajeSistema('- /random - Asignarte un alias aleatorio nuevo');
                     agregarMensajeSistema('- Imágenes: pega con Ctrl+V, arrastra sobre el chat o usa el botón 📎');
+                    agregarMensajeSistema('- Shift+Enter: salto de línea · ```bloque``` para texto preformateado · `código` en línea');
                     return false;
             }
 
@@ -1607,7 +1654,14 @@
             const texto = input.value.trim();
             if (!texto || !canalGlobal) return;
 
+                // Ably limita el mensaje a ~64 KB tras cifrar y codificar en base64
+            if (texto.length > 10000) {
+                agregarMensajeSistema('El mensaje es demasiado largo (máx. 10000 caracteres).');
+                return;
+            }
+
             input.value = '';
+            autoajustarInput(); // vuelve a una línea
 
             let textoMensaje = texto;
 
@@ -1695,6 +1749,12 @@
             box.scrollTop = box.scrollHeight;
         }
 
+        function autoajustarInput() {
+            const input = document.getElementById('msg-input');
+            input.style.height = 'auto';
+            input.style.height = Math.min(input.scrollHeight + 2, 160) + 'px'; // +2 = bordes
+        }
+        
         function limpiarMensajesUsuario() {
             const box = document.getElementById('messages');
             const mensajes = Array.from(box.querySelectorAll('.msg'));
@@ -1751,7 +1811,7 @@
                 clickable = '';
             }
 
-            const textoHtml = texto ? `<span class="${spoiler ? 'spoiler-text' : ''}">${formatearTextoMensaje(texto)}</span>` : '';
+            const textoHtml = texto ? `<span class="msg-text ${spoiler ? 'spoiler-text' : ''}">${formatearTextoMensaje(texto)}</span>` : '';
             const imagenHtml = imagenValida ? `<img class="msg-img" src="${imagen}" alt="Imagen enviada por ${escaparHTML(autor)}">` : '';
 
             msgElement.innerHTML = `
@@ -1821,10 +1881,48 @@
             }
         }
 
+        // Capa 1: bloques ```...``` -> <pre>; el resto sigue por la capa 2
+        function formatearTextoMensaje(texto) {
+            const REGEX_BLOQUE = /```([\s\S]+?)```/g;
+            let html = '';
+            let cursor = 0;
+            let m;
+        
+            while ((m = REGEX_BLOQUE.exec(texto)) !== null) {
+                let antes = texto.slice(cursor, m.index);
+                if (cursor > 0) antes = antes.replace(/^\r?\n/, ''); // salto tras el bloque anterior
+                antes = antes.replace(/\r?\n$/, '');                  // salto justo antes de este bloque
+                html += formatearTextoInline(antes);
+        
+                const codigo = m[1].replace(/^\r?\n/, '').replace(/\r?\n$/, '');
+                html += `<pre class="msg-pre"><code>${escaparHTML(codigo)}</code></pre>`;
+                cursor = m.index + m[0].length;
+            }
+        
+            let resto = texto.slice(cursor);
+            if (cursor > 0) resto = resto.replace(/^\r?\n/, '');
+            return html + formatearTextoInline(resto);
+        }
+        
+        // Capa 2: `código en línea`; el resto sigue por enlaces y menciones
+        function formatearTextoInline(texto) {
+            const REGEX_CODIGO = /`([^`\n]+)`/g;
+            let html = '';
+            let cursor = 0;
+            let m;
+        
+            while ((m = REGEX_CODIGO.exec(texto)) !== null) {
+                html += formatearTextoConEnlaces(texto.slice(cursor, m.index));
+                html += `<code class="msg-code">${escaparHTML(m[1])}</code>`;
+                cursor = m.index + m[0].length;
+            }
+            return html + formatearTextoConEnlaces(texto.slice(cursor));
+        }
+        
         // Trabaja sobre el texto SIN escapar: parte en trozos "texto" y "URL".
         // Los trozos de texto pasan por resaltarMenciones (que escapa el HTML);
         // las URLs se convierten en <a target="_blank"> con todo escapado.
-        function formatearTextoMensaje(texto) {
+        function formatearTextoConEnlaces(texto) {
             const REGEX_URL = /(?:https?:\/\/|www\.)[^\s<>"']+/gi;
             let html = '';
             let cursor = 0;
